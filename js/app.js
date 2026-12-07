@@ -131,18 +131,26 @@ function updateTrackingBadge() {
     text = '🤖 자동 체험 중 (구름이 알아서 움직여요)';
     cls = 'status-demo';
   } else if (tracker.isCameraRunning && tracker.activeEngine !== 'manual') {
-    if (tracker.activeEngine === 'ai') {
-      text = tracker.detected
-        ? tracker.handsUp
+    if (tracker.video.videoWidth === 0) {
+      text = '🟡 카메라 준비 중...';
+      cls = 'status-wait';
+    } else if (tracker.activeEngine === 'ai') {
+      if (tracker.detected) {
+        text = tracker.handsUp
           ? '🙌 만세! 공 출발!'
-          : '🟢 AI 몸 중심 인식 중'
-        : '🟡 카메라 앞 중앙에 서 주세요!';
-      cls = tracker.detected ? 'status-ai' : 'status-wait';
+          : tracker.trackingSubMode === 'ai-motion-assist'
+            ? '🟢 움직임 추적 중 (AI 보정)'
+            : '🟢 AI 몸 인식 중';
+        cls = 'status-ai';
+      } else {
+        text = '🟡 카메라 앞에서 살짝 움직여 보세요!';
+        cls = 'status-wait';
+      }
     } else {
       const loadingHint = tracker.aiStatus === 'loading' ? ' (AI 준비 중)' : '';
       text = tracker.detected
         ? `🟢 움직임 추적 중${loadingHint}`
-        : `🟡 몸을 좌우로 움직여 보세요${loadingHint}`;
+        : `🟡 카메라 앞에서 살짝 움직여 보세요${loadingHint}`;
       cls = tracker.detected ? 'status-motion' : 'status-wait';
     }
   } else if (tracker.errorMessage) {
@@ -155,7 +163,9 @@ function updateTrackingBadge() {
   if (cornerLabel) {
     cornerLabel.textContent =
       tracker.activeEngine === 'ai'
-        ? 'AI 전신 인식'
+        ? tracker.trackingSubMode === 'ai-motion-assist'
+          ? 'AI+움직임'
+          : 'AI 전신 인식'
         : tracker.activeEngine === 'motion'
           ? '움직임 추적'
           : '터치 · 체험';
@@ -187,6 +197,17 @@ async function startCameraWithUi(deviceId) {
   sound.unlock();
   const errBox = $('cameraErrorBanner');
   if (errBox) errBox.classList.add('hidden');
+
+  if (game) {
+    if (game.preferredTrackMode === 'manual') {
+      game.preferredTrackMode = 'ai';
+      tracker.setPreferredMode('ai');
+    }
+    game.bgMirrorEnabled = true;
+    game.clearManualOverride();
+    game.savePrefs();
+    syncSettingsUi();
+  }
 
   const res = await tracker.startCamera(deviceId);
   await refreshCameraList();
@@ -294,6 +315,13 @@ function init() {
   });
 
   $('btnMirrorBg').addEventListener('click', () => {
+    if (!tracker.isCameraRunning) {
+      game.bgMirrorEnabled = true;
+      game.savePrefs();
+      syncSettingsUi();
+      startCameraWithUi(tracker.deviceId || undefined);
+      return;
+    }
     game.bgMirrorEnabled = !game.bgMirrorEnabled;
     game.savePrefs();
     syncSettingsUi();
@@ -527,6 +555,7 @@ function init() {
   }
 
   requestAnimationFrame(tick);
+  window.__rainbowDebug = { tracker, game, renderer };
 }
 
 window.addEventListener('DOMContentLoaded', init);

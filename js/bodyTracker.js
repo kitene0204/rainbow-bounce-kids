@@ -1,7 +1,7 @@
 /**
  * Interactive-whiteboard webcam body tracker.
- * Primary: MediaPipe PoseLandmarker (AI full-body / torso tracking + Hands-Up launch gesture)
- * Immediate & offline fallback: Local luminance + foreground motion centroid tracker
+ * Primary: MediaPipe PoseLandmarker (AI full-body / close-up head+shoulder tracking + Hands-Up launch)
+ * Immediate, live-hybrid & offline fallback: Local luminance + foreground motion centroid tracker
  */
 
 const MEDIAPIPE_BUNDLE_URL =
@@ -26,16 +26,27 @@ export class BodyTracker {
     this.video.playsInline = true;
     this.video.muted = true;
     this.video.autoplay = true;
+    this.video.setAttribute('playsinline', '');
+    this.video.setAttribute('muted', '');
+    this.video.setAttribute('autoplay', '');
+    this.video.setAttribute('aria-hidden', 'true');
+    this.video.style.cssText =
+      'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;z-index:-1;';
+    this._ensureVideoMounted();
 
     this.stream = null;
     this.deviceId = '';
     this.isCameraRunning = false;
     this.errorMessage = '';
+    this.videoResolution = '';
+    this.frameCount = 0;
 
     // Modes & settings
     this.preferredMode = 'ai'; // 'ai' | 'motion' | 'manual'
     this.activeEngine = 'manual'; // 'ai' | 'motion' | 'manual'
+    this.trackingSubMode = 'manual'; // 'ai-pose' | 'ai-motion-assist' | 'motion' | 'manual'
     this.aiStatus = 'idle'; // 'idle' | 'loading' | 'ready' | 'fallback'
+    this.currentDelegate = 'GPU';
     this.rangeMode = 'normal';
     this.smoothing = 0.24;
 
@@ -52,9 +63,15 @@ export class BodyTracker {
 
     // MediaPipe state
     this.poseLandmarker = null;
+    this._visionMod = null;
+    this._filesetResolver = null;
     this._aiInitPromise = null;
+    this._cpuFallbackTried = false;
     this.lastVideoTime = -1;
+    this.lastProcessMs = 0;
     this.lastAiDetectMs = 0;
+    this._lastAiTimestampMs = 0;
+    this.lastAiPoseFoundMs = 0;
     this._prevRawX = 0.5;
 
     // Lightweight local motion/silhouette fallback buffer
@@ -64,9 +81,16 @@ export class BodyTracker {
     this.motionCtx = this.motionCanvas.getContext('2d', { willReadFrequently: true });
     this.prevLuma = null;
     this.bgLuma = null;
+    this.prevMean = null;
     this.currLuma = new Float32Array(MOTION_W * MOTION_H);
     this.colWeights = new Float32Array(MOTION_W);
     this.hotPoints = [];
+  }
+
+  _ensureVideoMounted() {
+    if (document.body && !this.video.parentElement) {
+      document.body.appendChild(this.video);
+    }
   }
 
   async listVideoDevices() {
@@ -81,8 +105,37 @@ export class BodyTracker {
     }
   }
 
+  async _waitForVideoFrames(timeoutMs = 2000) {
+    const start = performance.now();
+    if (this.video.readyState < 1) {
+      await new Promise((resolve) => {
+        const onMeta = () => {
+          this.video.removeEventListener('loadedmetadata', onMeta);
+          resolve();
+        };
+        this.video.addEventListener('loadedmetadata', onMeta, { once: true });
+        setTimeout(resolve, 600);
+      });
+    }
+
+    try {
+      await this.video.play();
+    } catch {
+      // Some browsers resolve play() later; continue polling dimensions
+    }
+
+    while (performance.now() - start < timeoutMs) {
+      if (this.video.videoWidth > 0 && this.video.readyState >= 2) {
+        return true;
+      }
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    return this.video.videoWidth > 0;
+  }
+
   async startCamera(deviceId) {
     this.stopCamera();
+    this._ensureVideoMounted();
     this.errorMessage = '';
 
     if (
@@ -93,6 +146,7 @@ export class BodyTracker {
       this.errorMessage =
         '보안 주소(localhost 또는 HTTPS)에서 열어야 카메라가 켜져요. 지금은 터치나 체험 모드로 놀 수 있어요!';
       this.activeEngine = 'manual';
+      this.trackingSubMode = 'manual';
       return { ok: false, error: this.errorMessage };
     }
 
@@ -100,6 +154,7 @@ export class BodyTracker {
       this.errorMessage =
         '이 브라우저에서는 카메라를 지원하지 않아요. 화면 터치나 자동 체험으로 놀아 보세요!';
       this.activeEngine = 'manual';
+      this.trackingSubMode = 'manual';
       return { ok: false, error: this.errorMessage };
     }
 
@@ -115,39 +170,79 @@ export class BodyTracker {
       videoConstraints.facingMode = 'user';
     }
 
+    let stream = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: videoConstraints,
         audio: false
       });
+    } catch (err) {
+      const name = err && err.name ? err.name : '';
+      if (name === 'OverconstrainedError' || name === 'NotFoundError' || name === 'ConstraintNotSatisfiedError') {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false
+          });
+        } catch (fallbackErr) {
+          this.errorMessage = this._translateError(fallbackErr);
+          this.isCameraRunning = false;
+          this.activeEngine = 'manual';
+          this.trackingSubMode = 'manual';
+          return { ok: false, error: this.errorMessage };
+        }
+      } else {
+        this.errorMessage = this._translateError(err);
+        this.isCameraRunning = false;
+        this.activeEngine = 'manual';
+        this.trackingSubMode = 'manual';
+        return { ok: false, error: this.errorMessage };
+      }
+    }
+
+    try {
       this.stream = stream;
-      this.deviceId = targetId || '';
+      const track = stream.getVideoTracks()[0];
+      const settings = track && track.getSettings ? track.getSettings() : null;
+      this.deviceId = (settings && settings.deviceId) || targetId || '';
+
       this.video.srcObject = stream;
-      await this.video.play();
+      await this._waitForVideoFrames(2000);
 
       this.isCameraRunning = true;
+      this.videoResolution =
+        this.video.videoWidth > 0 ? `${this.video.videoWidth}x${this.video.videoHeight}` : '';
+      this.frameCount = 0;
       this.prevLuma = null;
       this.bgLuma = null;
+      this.prevMean = null;
       this.lastVideoTime = -1;
+      this.lastProcessMs = 0;
+      this.lastAiDetectMs = 0;
+      this.lastAiPoseFoundMs = 0;
       this.detected = false;
       this.handsUp = false;
       this.handsUpSinceMs = 0;
+      this.handsUpTriggered = false;
 
       if (this.preferredMode === 'manual') {
         this.activeEngine = 'manual';
+        this.trackingSubMode = 'manual';
       } else if (this.preferredMode === 'motion') {
         this.activeEngine = 'motion';
+        this.trackingSubMode = 'motion';
       } else {
         // Start immediately with local motion while AI model loads in background
-        this.activeEngine = this.poseLandmarker ? 'ai' : 'motion';
+        const aiReady = Boolean(this.poseLandmarker && this.aiStatus === 'ready');
+        this.activeEngine = aiReady ? 'ai' : 'motion';
+        this.trackingSubMode = aiReady ? 'ai-pose' : 'motion';
         this._ensureAiLoaded();
       }
 
       return { ok: true };
     } catch (err) {
       this.errorMessage = this._translateError(err);
-      this.isCameraRunning = false;
-      this.activeEngine = 'manual';
+      this.stopCamera();
       return { ok: false, error: this.errorMessage };
     }
   }
@@ -159,27 +254,35 @@ export class BodyTracker {
     }
     this.video.srcObject = null;
     this.isCameraRunning = false;
+    this.videoResolution = '';
+    this.frameCount = 0;
     this.detected = false;
     this.confidence = 0;
     this.landmarksView = null;
     this.handsUp = false;
+    this.handsUpTriggered = false;
     this.activeEngine = 'manual';
+    this.trackingSubMode = 'manual';
   }
 
   setPreferredMode(mode) {
     this.preferredMode = mode;
     if (!this.isCameraRunning || mode === 'manual') {
       this.activeEngine = 'manual';
+      this.trackingSubMode = 'manual';
       this.landmarksView = null;
       this.detected = false;
       return;
     }
     if (mode === 'motion') {
       this.activeEngine = 'motion';
+      this.trackingSubMode = 'motion';
       this.landmarksView = null;
       return;
     }
-    this.activeEngine = this.poseLandmarker ? 'ai' : 'motion';
+    const aiReady = Boolean(this.poseLandmarker && this.aiStatus === 'ready');
+    this.activeEngine = aiReady ? 'ai' : 'motion';
+    this.trackingSubMode = aiReady ? 'ai-pose' : 'motion';
     this._ensureAiLoaded();
   }
 
@@ -207,8 +310,23 @@ export class BodyTracker {
     return '카메라를 켤 수 없어요. 터치나 키보드, 자동 체험으로 바로 놀아 보세요!';
   }
 
+  async _createLandmarker(delegate) {
+    const { PoseLandmarker } = this._visionMod;
+    return PoseLandmarker.createFromOptions(this._filesetResolver, {
+      baseOptions: {
+        modelAssetPath: POSE_MODEL_URL,
+        delegate
+      },
+      runningMode: 'VIDEO',
+      numPoses: 2,
+      minPoseDetectionConfidence: 0.30,
+      minPosePresenceConfidence: 0.30,
+      minTrackingConfidence: 0.30
+    });
+  }
+
   async _ensureAiLoaded() {
-    if (this.poseLandmarker) {
+    if (this.poseLandmarker && this.aiStatus === 'ready') {
       if (this.isCameraRunning && this.preferredMode === 'ai') {
         this.activeEngine = 'ai';
       }
@@ -220,53 +338,68 @@ export class BodyTracker {
     this._aiInitPromise = (async () => {
       try {
         const visionMod = await import(MEDIAPIPE_BUNDLE_URL);
-        const { FilesetResolver, PoseLandmarker } = visionMod;
-        const filesetResolver = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+        this._visionMod = visionMod;
+        this._filesetResolver = await visionMod.FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
 
         let landmarker = null;
         try {
-          landmarker = await PoseLandmarker.createFromOptions(filesetResolver, {
-            baseOptions: {
-              modelAssetPath: POSE_MODEL_URL,
-              delegate: 'GPU'
-            },
-            runningMode: 'VIDEO',
-            numPoses: 2,
-            minPoseDetectionConfidence: 0.45,
-            minPosePresenceConfidence: 0.45,
-            minTrackingConfidence: 0.45
-          });
+          this.currentDelegate = 'GPU';
+          landmarker = await this._createLandmarker('GPU');
         } catch {
-          landmarker = await PoseLandmarker.createFromOptions(filesetResolver, {
-            baseOptions: {
-              modelAssetPath: POSE_MODEL_URL,
-              delegate: 'CPU'
-            },
-            runningMode: 'VIDEO',
-            numPoses: 2,
-            minPoseDetectionConfidence: 0.45,
-            minPosePresenceConfidence: 0.45,
-            minTrackingConfidence: 0.45
-          });
+          this.currentDelegate = 'CPU';
+          this._cpuFallbackTried = true;
+          landmarker = await this._createLandmarker('CPU');
         }
 
         this.poseLandmarker = landmarker;
         this.aiStatus = 'ready';
         if (this.isCameraRunning && this.preferredMode === 'ai') {
           this.activeEngine = 'ai';
+          this.trackingSubMode = 'ai-pose';
         }
         return landmarker;
       } catch (err) {
         console.warn('[BodyTracker] MediaPipe Pose fallback to local motion:', err);
+        this.poseLandmarker = null;
         this.aiStatus = 'fallback';
         if (this.isCameraRunning && this.preferredMode === 'ai') {
           this.activeEngine = 'motion';
+          this.trackingSubMode = 'motion';
         }
         return null;
       }
     })();
 
     return this._aiInitPromise;
+  }
+
+  async _reinitAiCpu() {
+    if (this._cpuFallbackTried || !this._visionMod || !this._filesetResolver) {
+      this.poseLandmarker = null;
+      this.aiStatus = 'fallback';
+      this.activeEngine = 'motion';
+      this.trackingSubMode = 'motion';
+      return;
+    }
+    this._cpuFallbackTried = true;
+    this.aiStatus = 'loading';
+    try {
+      this.currentDelegate = 'CPU';
+      const landmarker = await this._createLandmarker('CPU');
+      this.poseLandmarker = landmarker;
+      this.aiStatus = 'ready';
+      if (this.isCameraRunning && this.preferredMode === 'ai') {
+        this.activeEngine = 'ai';
+      }
+    } catch (err) {
+      console.warn('[BodyTracker] CPU Pose fallback failed, staying on local motion:', err);
+      this.poseLandmarker = null;
+      this.aiStatus = 'fallback';
+      if (this.isCameraRunning && this.preferredMode === 'ai') {
+        this.activeEngine = 'motion';
+        this.trackingSubMode = 'motion';
+      }
+    }
   }
 
   _mapRange(normX) {
@@ -277,14 +410,15 @@ export class BodyTracker {
 
   _applySmoothing(targetMappedX) {
     const delta = Math.abs(targetMappedX - this.smoothedX);
-    // Adaptive smoothing: calm when child is steady, responsive when stepping fast
-    const adaptive = Math.min(0.72, this.smoothing + delta * 0.85);
+    // Adaptive smoothing: calm when steady, snappy when stepping or leaning fast
+    const adaptive = Math.min(0.75, this.smoothing + delta * 0.9);
     this.smoothedX += (targetMappedX - this.smoothedX) * adaptive;
   }
 
   update(nowMs) {
     if (!this.isCameraRunning || this.preferredMode === 'manual') {
       this.activeEngine = 'manual';
+      this.trackingSubMode = 'manual';
       this.detected = false;
       this.handsUpTriggered = false;
       return;
@@ -294,16 +428,36 @@ export class BodyTracker {
       return;
     }
 
+    if (!this.videoResolution) {
+      this.videoResolution = `${this.video.videoWidth}x${this.video.videoHeight}`;
+    }
+
     const currentTime = this.video.currentTime;
-    const hasNewFrame = currentTime !== this.lastVideoTime;
+    const hasNewFrame =
+      currentTime !== this.lastVideoTime || nowMs - this.lastProcessMs >= 45;
+
+    const aiReady = Boolean(
+      this.preferredMode === 'ai' &&
+        this.poseLandmarker &&
+        this.aiStatus === 'ready'
+    );
 
     if (hasNewFrame) {
-      this.lastVideoTime = currentTime;
-      if (this.preferredMode === 'ai' && this.poseLandmarker) {
-        this.activeEngine = 'ai';
-        this._updateAiPose(nowMs);
+      if (aiReady) {
+        if (nowMs - this.lastAiDetectMs >= 28) {
+          this.lastVideoTime = currentTime;
+          this.lastProcessMs = nowMs;
+          this.lastAiDetectMs = nowMs;
+          this.frameCount++;
+          this.activeEngine = 'ai';
+          this._updateAiPose(nowMs);
+        }
       } else {
+        this.lastVideoTime = currentTime;
+        this.lastProcessMs = nowMs;
+        this.frameCount++;
         this.activeEngine = 'motion';
+        this.trackingSubMode = 'motion';
         this._updateMotionFallback();
       }
     }
@@ -315,28 +469,44 @@ export class BodyTracker {
   }
 
   _updateAiPose(nowMs) {
-    // Limit AI inference cadence slightly (~33fps max) to preserve 60fps canvas rendering
-    if (nowMs - this.lastAiDetectMs < 28) return;
-    this.lastAiDetectMs = nowMs;
-
     let result;
     try {
-      result = this.poseLandmarker.detectForVideo(this.video, nowMs);
-    } catch {
+      const ts = Math.max(this._lastAiTimestampMs + 1, Math.floor(performance.now()));
+      this._lastAiTimestampMs = ts;
+      result = this.poseLandmarker.detectForVideo(this.video, ts);
+    } catch (err) {
+      console.warn('[BodyTracker] detectForVideo failed:', err);
+      const oldLandmarker = this.poseLandmarker;
+      this.poseLandmarker = null;
+      try {
+        oldLandmarker?.close?.();
+      } catch {
+        // Ignore close errors
+      }
+      if (this.currentDelegate === 'GPU' && !this._cpuFallbackTried) {
+        this._reinitAiCpu();
+      } else {
+        this.aiStatus = 'fallback';
+      }
       this.activeEngine = 'motion';
-      this.aiStatus = 'fallback';
+      this.trackingSubMode = 'motion';
       this._updateMotionFallback();
       return;
     }
 
     const poses = result && result.landmarks ? result.landmarks : [];
     if (!poses.length) {
-      this.detected = false;
-      this.confidence = Math.max(0, this.confidence - 0.08);
-      this.landmarksView = null;
       this.handsUp = false;
       this.handsUpSinceMs = 0;
       this.handsUpTriggered = false;
+
+      // Live hybrid safety net: if AI pose doesn't see full upper body, let motion centroid steer seamlessly
+      if (nowMs - this.lastAiPoseFoundMs > 400) {
+        this.trackingSubMode = 'ai-motion-assist';
+        this._updateMotionFallback();
+      } else {
+        this.confidence = Math.max(0, this.confidence - 0.06);
+      }
       return;
     }
 
@@ -348,7 +518,7 @@ export class BodyTracker {
       const ls = lm[11];
       const rs = lm[12];
       const nose = lm[0];
-      const shoulderSpan = ls && rs ? Math.abs(ls.x - rs.x) : 0.12;
+      const shoulderSpan = ls && rs ? Math.abs(ls.x - rs.x) : 0.14;
       const cxRaw = ls && rs ? (ls.x + rs.x) * 0.5 : nose ? nose.x : 0.5;
       const cxMirror = 1 - cxRaw;
       const distPrev = Math.abs(cxMirror - this._prevRawX);
@@ -360,12 +530,15 @@ export class BodyTracker {
       }
     }
 
+    // Include shoulders, face/ears (for close-up desktop webcams), and hips
     const weightedPts = [
-      { idx: 11, w: 0.30 }, // left shoulder
-      { idx: 12, w: 0.30 }, // right shoulder
-      { idx: 23, w: 0.14 }, // left hip
-      { idx: 24, w: 0.14 }, // right hip
-      { idx: 0, w: 0.12 }   // nose
+      { idx: 11, w: 0.28 }, // left shoulder
+      { idx: 12, w: 0.28 }, // right shoulder
+      { idx: 0, w: 0.16 },  // nose
+      { idx: 7, w: 0.08 },  // left ear
+      { idx: 8, w: 0.08 },  // right ear
+      { idx: 23, w: 0.06 }, // left hip
+      { idx: 24, w: 0.06 }  // right hip
     ];
 
     let sumX = 0;
@@ -378,7 +551,7 @@ export class BodyTracker {
       const lm = bestPose[p.idx];
       if (!lm) continue;
       const vis = lm.visibility !== undefined ? lm.visibility : 0.8;
-      if (vis < 0.25) continue;
+      if (vis < 0.20) continue;
       const effW = p.w * vis;
       sumX += lm.x * effW;
       sumY += lm.y * effW;
@@ -387,9 +560,11 @@ export class BodyTracker {
       visCount++;
     }
 
-    if (sumW <= 0.05) {
-      this.detected = false;
-      this.landmarksView = null;
+    if (sumW <= 0.04) {
+      if (nowMs - this.lastAiPoseFoundMs > 400) {
+        this.trackingSubMode = 'ai-motion-assist';
+        this._updateMotionFallback();
+      }
       return;
     }
 
@@ -400,7 +575,12 @@ export class BodyTracker {
     this.rawNormX = mirroredX;
     this._prevRawX = mirroredX;
     this.detected = true;
+    this.lastAiPoseFoundMs = nowMs;
+    this.trackingSubMode = 'ai-pose';
     this.confidence = Math.min(1, (visSum / Math.max(1, visCount)) * 1.15);
+
+    // Keep background motion buffer synced silently in case we switch to hybrid assist
+    this.prevLuma = null;
 
     const ls = bestPose[11];
     const rs = bestPose[12];
@@ -409,7 +589,7 @@ export class BodyTracker {
     const rw = bestPose[16];
 
     const toMirrorPt = (pt) =>
-      pt && (pt.visibility === undefined || pt.visibility > 0.35)
+      pt && (pt.visibility === undefined || pt.visibility > 0.30)
         ? { x: 1 - pt.x, y: pt.y }
         : null;
 
@@ -428,8 +608,8 @@ export class BodyTracker {
     const shoulderY =
       ls && rs ? Math.min(ls.y, rs.y) : nose ? nose.y + 0.08 : rawCenterY;
     const thresholdY = nose ? Math.min(nose.y + 0.02, shoulderY - 0.03) : shoulderY - 0.05;
-    const lwUp = lw && (lw.visibility === undefined || lw.visibility > 0.35) && lw.y < thresholdY;
-    const rwUp = rw && (rw.visibility === undefined || rw.visibility > 0.35) && rw.y < thresholdY;
+    const lwUp = lw && (lw.visibility === undefined || lw.visibility > 0.30) && lw.y < thresholdY;
+    const rwUp = rw && (rw.visibility === undefined || rw.visibility > 0.30) && rw.y < thresholdY;
 
     if (lwUp && rwUp) {
       if (!this.handsUpSinceMs) this.handsUpSinceMs = nowMs;
@@ -478,8 +658,8 @@ export class BodyTracker {
     this.hotPoints.length = 0;
 
     let activeScore = 0;
-    const yStart = Math.floor(MOTION_H * 0.15);
-    const yEnd = Math.floor(MOTION_H * 0.92);
+    const yStart = Math.floor(MOTION_H * 0.05);
+    const yEnd = Math.floor(MOTION_H * 0.95);
 
     for (let y = yStart; y < yEnd; y++) {
       for (let x = 0; x < MOTION_W; x++) {
@@ -492,10 +672,10 @@ export class BodyTracker {
         const diffFg = Math.abs(curr - bg);
 
         let weight = 0;
-        if (diffMotion > 18) weight += Math.min(3, (diffMotion - 18) / 14);
-        if (diffFg > 24) weight += Math.min(1.2, (diffFg - 24) / 28);
+        if (diffMotion > 11) weight += Math.min(3, (diffMotion - 11) / 10);
+        if (diffFg > 16) weight += Math.min(1.2, (diffFg - 16) / 20);
 
-        if (weight > 0.35) {
+        if (weight > 0.25) {
           this.colWeights[x] += weight;
           activeScore += weight;
           if (this.hotPoints.length < 48 && (x + y) % 3 === 0) {
@@ -504,13 +684,13 @@ export class BodyTracker {
         }
 
         // Slowly adapt background model where not strongly moving
-        const alpha = diffMotion > 20 ? 0.008 : 0.035;
+        const alpha = diffMotion > 14 ? 0.008 : 0.03;
         this.bgLuma[idx] = this.bgLuma[idx] * (1 - alpha) + curr * alpha;
         this.prevLuma[idx] = curr;
       }
     }
 
-    if (activeScore > 26) {
+    if (activeScore > 6) {
       // Find strongest horizontal window centroid so classroom edges don't skew center
       let bestCol = Math.floor(MOTION_W * 0.5);
       let bestWin = 0;
@@ -528,19 +708,20 @@ export class BodyTracker {
 
       let wSum = 0;
       let wxSum = 0;
-      const lo = Math.max(0, bestCol - 14);
-      const hi = Math.min(MOTION_W - 1, bestCol + 14);
+      const lo = Math.max(0, bestCol - 15);
+      const hi = Math.min(MOTION_W - 1, bestCol + 15);
       for (let c = lo; c <= hi; c++) {
         const w = this.colWeights[c];
         wSum += w;
         wxSum += c * w;
       }
 
-      if (wSum > 4) {
+      if (wSum > 1.5) {
         const nx = (wxSum / wSum) / MOTION_W;
         this.rawNormX = Math.max(0, Math.min(1, nx));
+        this._prevRawX = this.rawNormX;
         this.detected = true;
-        this.confidence = Math.min(1, activeScore / 160);
+        this.confidence = Math.min(1, activeScore / 110);
         this.landmarksView = {
           torsoX: this.rawNormX,
           torsoY: 0.5,

@@ -102,7 +102,7 @@ export class GameRenderer {
     const {
       themeId = 'snacks',
       bgMirrorEnabled = true,
-      bgMirrorOpacity = 0.28,
+      bgMirrorOpacity = 0.48,
       rangeMode = 'normal',
       timeSec = 0
     } = options;
@@ -118,14 +118,14 @@ export class GameRenderer {
     ctx.fillRect(0, 0, w, h);
 
     // 2. Optional mirrored webcam overlay inside play arena
-    if (bgMirrorEnabled && tracker && tracker.isCameraRunning && tracker.video.readyState >= 2) {
+    if (bgMirrorEnabled && tracker && tracker.isCameraRunning && tracker.video.videoWidth > 0) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0.08, Math.min(0.65, bgMirrorOpacity));
+      ctx.globalAlpha = Math.max(0.15, Math.min(0.85, bgMirrorOpacity));
       this._drawMirroredCoverVideo(ctx, tracker.video, w, h);
       ctx.restore();
 
-      // Soft pastel wash so game objects remain crisp
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+      // Very light pastel tint so both live player and game treats stay crisp
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.fillRect(0, 0, w, h);
     } else {
       // Drifting background clouds when camera mirror is off or dim
@@ -210,17 +210,27 @@ export class GameRenderer {
 
       // Vertical rainbow guide beam connecting child's position to cloud trampoline
       const beamGrad = ctx.createLinearGradient(bodyX, bodyY, paddleCx, paddle.y);
-      beamGrad.addColorStop(0, 'rgba(255, 107, 157, 0.25)');
-      beamGrad.addColorStop(0.5, 'rgba(251, 191, 36, 0.22)');
-      beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0.36)');
+      beamGrad.addColorStop(0, 'rgba(255, 107, 157, 0.35)');
+      beamGrad.addColorStop(0.5, 'rgba(251, 191, 36, 0.32)');
+      beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0.48)');
       ctx.strokeStyle = beamGrad;
       ctx.lineWidth = 4;
       ctx.setLineDash([8, 8]);
       ctx.beginPath();
-      ctx.moveTo(bodyX, Math.max(h * 0.35, bodyY));
+      ctx.moveTo(bodyX, Math.max(h * 0.32, bodyY));
       ctx.lineTo(paddleCx, paddle.y + 4);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Crisp bottom floor position indicator dot linking webcam tracking to cloud trampoline
+      const dotY = h - 10;
+      ctx.fillStyle = '#0ea5e9';
+      ctx.beginPath();
+      ctx.arc(paddleCx, dotY, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
 
       // Cute star halo around detected child when camera mirror is visible
       if (showHalo && lm) {
@@ -695,7 +705,7 @@ export class GameRenderer {
 
     ctx.clearRect(0, 0, w, h);
 
-    if (!tracker || !tracker.isCameraRunning || tracker.video.readyState < 2) {
+    if (!tracker || !tracker.isCameraRunning || tracker.video.videoWidth === 0) {
       const bg = ctx.createLinearGradient(0, 0, 0, h);
       bg.addColorStop(0, '#e0f2fe');
       bg.addColorStop(1, '#fce7f3');

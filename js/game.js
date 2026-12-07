@@ -25,7 +25,7 @@ export class RainbowBounceGame {
     this.rangeMode = 'normal';
     this.smoothing = 0.24;
     this.bgMirrorEnabled = true;
-    this.bgMirrorOpacity = 0.26;
+    this.bgMirrorOpacity = 0.48;
     this.preferredTrackMode = 'ai';
     this._loadPrefs();
 
@@ -91,7 +91,12 @@ export class RainbowBounceGame {
       if (data.rangeMode) this.rangeMode = data.rangeMode;
       if (typeof data.smoothing === 'number') this.smoothing = data.smoothing;
       if (typeof data.bgMirrorEnabled === 'boolean') this.bgMirrorEnabled = data.bgMirrorEnabled;
-      if (typeof data.bgMirrorOpacity === 'number') this.bgMirrorOpacity = data.bgMirrorOpacity;
+      if (typeof data.bgMirrorOpacity === 'number') {
+        this.bgMirrorOpacity =
+          data.prefsVersion >= 2
+            ? Math.max(0.15, Math.min(0.85, data.bgMirrorOpacity))
+            : 0.48;
+      }
       if (data.preferredTrackMode) this.preferredTrackMode = data.preferredTrackMode;
     } catch {
       // Ignore storage errors
@@ -103,6 +108,7 @@ export class RainbowBounceGame {
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
+          prefsVersion: 2,
           highScore: this.highScore,
           themeId: this.themeId,
           difficulty: this.difficulty,
@@ -117,6 +123,12 @@ export class RainbowBounceGame {
     } catch {
       // Ignore storage errors
     }
+  }
+
+  clearManualOverride() {
+    this.demoMode = false;
+    this.manualInput.pointerActive = false;
+    this.manualInput.lastPointerMs = 0;
   }
 
   setSize(w, h) {
@@ -340,6 +352,18 @@ export class RainbowBounceGame {
     if (this.paddle.blinkTimer > 4.2) this.paddle.blinkTimer = 0;
     if (this.paddle.squash > 0) this.paddle.squash = Math.max(0, this.paddle.squash - safeDt * 4.5);
     if (this.paddle.excitedTimer > 0) this.paddle.excitedTimer = Math.max(0, this.paddle.excitedTimer - safeDt);
+
+    if (this.mode === 'start') {
+      // Allow live webcam/touch steering preview on start screen without launching balls
+      this._updatePaddlePosition(safeDt, nowMs, tracker);
+      for (const b of this.balls) {
+        if (b.stuck) {
+          b.x = this.paddle.x + this.paddle.w * 0.5 + b.stuckOffset;
+          b.y = this.paddle.y - b.r - 2;
+        }
+      }
+      return;
+    }
 
     if (this.mode !== 'playing') return;
 
