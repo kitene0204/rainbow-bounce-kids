@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>통통! 무지개 간식 팡팡 — 유치원 웹캠 몸놀이 게임</title>
+  <meta name="description" content="유치원·어린이집 전자칠판 앞에서 아이가 몸을 좌우로 움직이면 웹캠이 몸 중심을 인식해 구름 트램펄린을 조종하고 달콤 간식·풍선·장난감을 팡팡 터뜨리는 전신 신체활동 놀이 앱!" />
+  <meta name="theme-color" content="#bae6fd" />
+
+  <!-- Favicons -->
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+
+  <!-- Open Graph (KakaoTalk / Slack / SNS Link Preview) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="통통! 무지개 간식 팡팡" />
+  <meta property="og:locale" content="ko_KR" />
+  <meta property="og:url" content="https://rainbow-bounce-kids.vercel.app/" />
+  <meta property="og:title" content="☁️ 통통! 무지개 간식 팡팡 — 유치원 웹캠 전신 놀이" />
+  <meta property="og:description" content="몸을 움직여 구름 트램펄린을 조종하고, 마법 아이템을 먹으며 달콤 간식·풍선·장난감을 터뜨려요!" />
+  <meta property="og:image" content="https://rainbow-bounce-kids.vercel.app/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="통통! 무지개 간식 팡팡 - 유치원 전자칠판 웹캠 몸 인식 게임" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="☁️ 통통! 무지개 간식 팡팡" />
+  <meta name="twitter:description" content="웹캠 몸 인식으로 구름 트램펄린을 움직여 간식·풍선·장난감을 터뜨리는 유치원 신체놀이!" />
+  <meta name="twitter:image" content="https://rainbow-bounce-kids.vercel.app/og-image.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Floating HUD -->
+    <header class="top-hud" role="banner">
+      <div class="brand-group">
+        <div class="brand-badge">
+          <span class="brand-icon" aria-hidden="true">☁️</span>
+          <span class="brand-title">통통! 무지개 간식 팡팡</span>
+        </div>
+
+        <div class="theme-switcher" role="group" aria-label="놀이 테마 선택">
+          <button class="theme-pill active" type="button" data-theme="snacks">🍓 달콤 간식</button>
+          <button class="theme-pill" type="button" data-theme="balloons">🎈 풍선 나라</button>
+          <button class="theme-pill" type="button" data-theme="toys">🧸 장난감 친구</button>
+        </div>
+      </div>
+
+      <div class="mission-banner" aria-live="polite">
+        <span id="stageBadge" class="stage-pill">1단계 · 달콤 딸기밭</span>
+        <span id="missionText" class="mission-text">몸을 좌우로 움직여 구름을 조종해요!</span>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btnSound" class="hud-btn" type="button" title="소리 켜기/끄기">
+          <span id="soundIcon" aria-hidden="true">🔊</span>
+          <span class="btn-text">소리</span>
+        </button>
+        <button id="btnMirrorBg" class="hud-btn active" type="button" title="배경 거울 켜기/끄기 (C)">
+          <span aria-hidden="true">📷</span>
+          <span class="btn-text">배경 거울</span>
+        </button>
+        <button id="btnDemo" class="hud-btn" type="button" title="자동 체험 (Shift+D)">
+          <span aria-hidden="true">🤖</span>
+          <span id="demoLabel" class="btn-text">체험</span>
+        </button>
+        <button id="btnPause" class="hud-btn" type="button" title="잠깐 멈춤 (P)">
+          <span aria-hidden="true">⏸️</span>
+          <span id="pauseLabel" class="btn-text">멈춤</span>
+        </button>
+        <button id="btnSettings" class="hud-btn" type="button" title="선생님 설정">
+          <span aria-hidden="true">⚙️</span>
+          <span class="btn-text">설정</span>
+        </button>
+        <button id="btnReset" class="hud-btn hud-btn-accent" type="button" title="처음부터 다시하기 (R)">
+          <span aria-hidden="true">🔄</span>
+          <span class="btn-text">다시</span>
+        </button>
+        <button id="btnFullscreen" class="hud-btn" type="button" title="전체 화면 (F)" aria-label="전체 화면">
+          <span aria-hidden="true">⛶</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 3-Column Interactive Whiteboard Layout -->
+    <main class="stage-layout">
+      <!-- Left Wing: Score, Hearts, Combo, Active Power-Ups -->
+      <aside class="wing-panel wing-left" aria-label="점수와 하트 정보">
+        <section class="wing-card score-card">
+          <div class="stat-row">
+            <div>
+              <div class="stat-label">우리 반 점수</div>
+              <div id="scoreValue" class="stat-value">0</div>
+            </div>
+            <div class="stat-right">
+              <div class="stat-label">최고 기록</div>
+              <div id="highScoreValue" class="stat-subvalue">0</div>
+            </div>
+          </div>
+
+          <div class="combo-row">
+            <span id="comboValue" class="combo-chip">준비!</span>
+            <span id="remainingCount" class="remain-chip">남은 개수 22</span>
+          </div>
+        </section>
+
+        <section class="wing-card hearts-card">
+          <div class="card-heading">💖 무지개 하트</div>
+          <div id="heartsRow" class="hearts-row"></div>
+        </section>
+
+        <section class="wing-card effects-card">
+          <div class="card-heading">✨ 켜진 마법 아이템</div>
+          <div id="activeEffectsList" class="effects-list"></div>
+        </section>
+      </aside>
+
+      <!-- Center Arena Frame -->
+      <section class="arena-frame" aria-label="놀이 무대">
+        <canvas id="gameCanvas"></canvas>
+
+        <div id="trackingStatusPill" class="tracking-pill status-manual">
+          👆 터치 · 체험 모드
+        </div>
+
+        <!-- Start Overlay -->
+        <div id="startOverlay" class="arena-overlay">
+          <div class="overlay-card start-card">
+            <div class="overlay-emoji" aria-hidden="true">☁️🌈🍓</div>
+            <h1 class="overlay-title">통통! 무지개 간식 팡팡</h1>
+            <p class="overlay-desc">
+              전자칠판 웹캠 앞에서 몸을 좌우로 움직이면<br />
+              아래 <strong>구름 트램펄린</strong>이 반짝이며 따라 움직여요!
+            </p>
+            <div class="tip-chips">
+              <span>🙌 만세하면 공이 바로 출발!</span>
+              <span>🎁 선물상자는 100% 아이템!</span>
+              <span>⭐ 별빛은 주변까지 팡팡!</span>
+            </div>
+            <div id="cameraErrorBanner" class="error-banner hidden"></div>
+            <div class="overlay-actions">
+              <button id="btnStartWithCamera" class="cta-btn cta-primary" type="button">
+                📷 카메라 켜고 바로 놀기!
+              </button>
+              <button id="btnStartTouchOnly" class="cta-btn cta-secondary" type="button">
+                👆 카메라 없이 터치/체험으로 놀기
+              </button>
+            </div>
+            <p class="privacy-note">🔒 카메라 영상은 저장되거나 외부로 전송되지 않아요.</p>
+          </div>
+        </div>
+
+        <!-- Pause Overlay -->
+        <div id="pauseOverlay" class="arena-overlay hidden">
+          <div class="overlay-card small-card">
+            <div class="overlay-emoji" aria-hidden="true">☕☁️</div>
+            <h2 class="overlay-title">잠깐 쉬는 시간!</h2>
+            <p class="overlay-desc">숨 고르고 다시 통통 놀아 볼까요?</p>
+            <button id="btnResume" class="cta-btn cta-primary" type="button">▶️ 계속 놀기</button>
+          </div>
+        </div>
+
+        <!-- Stage Clear Overlay -->
+        <div id="stageClearOverlay" class="arena-overlay hidden">
+          <div class="overlay-card small-card">
+            <div class="overlay-emoji" aria-hidden="true">🎉🌟🌈</div>
+            <h2 id="clearStageText" class="overlay-title">1단계 모두 팡팡!</h2>
+            <p id="clearScoreText" class="overlay-desc">정말 잘했어요!</p>
+            <button id="btnNextStageOverlay" class="cta-btn cta-primary" type="button">
+              🚀 다음 단계로 출발!
+            </button>
+          </div>
+        </div>
+
+        <!-- Celebration Result Overlay (Always Encouraging!) -->
+        <div id="resultOverlay" class="arena-overlay hidden">
+          <div class="overlay-card small-card">
+            <div class="overlay-emoji" aria-hidden="true">🏆💖🎊</div>
+            <h2 class="overlay-title">오늘도 정말 잘했어! 🌟</h2>
+            <p id="resultScoreText" class="overlay-desc"></p>
+            <p id="resultBestText" class="overlay-sub"></p>
+            <button id="btnReplayResult" class="cta-btn cta-primary" type="button">
+              🔄 다시 한 번 신나게!
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Wing: Mirrored Corner Preview & Item Guide -->
+      <aside class="wing-panel wing-right" aria-label="카메라 거울과 아이템 안내">
+        <section class="wing-card corner-cam-card">
+          <div class="card-heading-row">
+            <span class="card-heading">📷 우리 반 거울</span>
+            <span id="cornerStatusLabel" class="corner-badge">터치 · 체험</span>
+          </div>
+          <div class="corner-canvas-wrap">
+            <canvas id="cornerCanvas"></canvas>
+          </div>
+        </section>
+
+        <section class="wing-card guide-card">
+          <div class="card-heading">🎁 통통 아이템 안내</div>
+          <div id="itemGuideList" class="guide-list"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Teacher Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="settingsTitle">⚙️ 선생님 맞춤 설정</h2>
+        <button id="btnCloseSettings" class="close-btn" type="button" aria-label="닫기">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="setting-block">
+          <label class="setting-label" for="cameraSelect">📷 전자칠판 웹캠 선택</label>
+          <div class="cam-select-row">
+            <select id="cameraSelect" class="setting-select"></select>
+            <button id="btnEnableCameraSettings" class="mini-btn" type="button">카메라 켜기</button>
+          </div>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-label">🏃 몸 인식 방식</div>
+          <div class="pill-group">
+            <button class="choice-pill track-mode-pill active" type="button" data-track="ai">AI 몸 인식</button>
+            <button class="choice-pill track-mode-pill" type="button" data-track="motion">움직임 추적</button>
+            <button class="choice-pill track-mode-pill" type="button" data-track="manual">터치 전용</button>
+          </div>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-label">🐥 연령별 난이도 프리셋</div>
+          <div class="pill-group">
+            <button class="choice-pill diff-pill" type="button" data-diff="sprout">🐥 새싹반 (쉬움)</button>
+            <button class="choice-pill diff-pill active" type="button" data-diff="berry">🐰 열매반 (보통)</button>
+            <button class="choice-pill diff-pill" type="button" data-diff="lion">🦁 형님반 (도전)</button>
+          </div>
+        </div>
+
+        <div class="setting-block setting-row-inline">
+          <div>
+            <div class="setting-label">🛡️ 유치원 안심 모드</div>
+            <div class="setting-hint">공을 놓쳐도 하트가 줄어들지 않아요!</div>
+          </div>
+          <label class="switch">
+            <input id="chkSafeMode" type="checkbox" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-label">↔️ 아이 좌우 이동 범위</div>
+          <div class="pill-group">
+            <button class="choice-pill range-pill" type="button" data-range="narrow">좁게 (한 걸음)</button>
+            <button class="choice-pill range-pill active" type="button" data-range="normal">보통</button>
+            <button class="choice-pill range-pill" type="button" data-range="wide">넓게 (화면 전체)</button>
+          </div>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-label-row">
+            <span class="setting-label">🪞 배경 거울 투명도</span>
+            <strong id="lblMirrorOpacity">26%</strong>
+          </div>
+          <input id="rngMirrorOpacity" type="range" min="10" max="60" value="26" />
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-label-row">
+            <span class="setting-label">☁️ 구름 반응 속도 (부드러움 ↔ 빠름)</span>
+            <strong id="lblSmoothing">24%</strong>
+          </div>
+          <input id="rngSmoothing" type="range" min="8" max="48" value="24" />
+        </div>
+
+        <div class="setting-block setting-row-inline">
+          <div>
+            <div class="setting-label">🚀 다음 단계 연습</div>
+            <div class="setting-hint">현재 단계에서 다음 난이도로 바로 넘어가요.</div>
+          </div>
+          <button id="btnSkipStage" class="mini-btn" type="button">다음 단계로 ⏭️</button>
+        </div>
+
+        <div class="shortcut-box">
+          <strong>단축키:</strong> <code>Space</code> 공 출발 · <code>←/→</code> 또는 <code>A/D</code> 이동 · <code>C</code> 배경 거울 · <code>Shift+D</code> 체험 모드 · <code>N</code> 다음 단계 · <code>R</code> 다시 · <code>F</code> 전체화면
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

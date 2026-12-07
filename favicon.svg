@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#bae6fd" />
+      <stop offset="55%" stop-color="#e0f2fe" />
+      <stop offset="100%" stop-color="#fef3c7" />
+    </linearGradient>
+    <linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff6b9d" />
+      <stop offset="30%" stop-color="#fbbf24" />
+      <stop offset="65%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#60a5fa" />
+    </linearGradient>
+    <linearGradient id="cloudGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#e0f2fe" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded sky card -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#sky)" stroke="#ffffff" stroke-width="5" />
+
+  <!-- Decorative sparkles -->
+  <path d="M24 26 L26.5 31.5 L32 34 L26.5 36.5 L24 42 L21.5 36.5 L16 34 L21.5 31.5 Z" fill="#fbbf24" />
+  <circle cx="102" cy="28" r="4" fill="#ff6b9d" opacity="0.85" />
+  <circle cx="96" cy="52" r="3" fill="#38bdf8" opacity="0.85" />
+
+  <!-- Cute Strawberry Snack Block at top -->
+  <rect x="36" y="18" width="56" height="26" rx="13" fill="#ff7597" stroke="#ffffff" stroke-width="3" />
+  <path d="M58 23 Q64 19 70 23 Q64 26 58 23 Z" fill="#4ade80" />
+  <circle cx="52" cy="31" r="1.8" fill="#ffe4e6" />
+  <circle cx="64" cy="33" r="1.8" fill="#ffe4e6" />
+  <circle cx="76" cy="31" r="1.8" fill="#ffe4e6" />
+
+  <!-- Rainbow Bouncy Ball -->
+  <circle cx="64" cy="66" r="15" fill="url(#rainbow)" stroke="#ffffff" stroke-width="3.5" />
+  <ellipse cx="59" cy="60" rx="4.5" ry="2.8" fill="#ffffff" opacity="0.7" transform="rotate(-25 59 60)" />
+  <circle cx="60" cy="67" r="1.7" fill="#334155" />
+  <circle cx="69" cy="67" r="1.7" fill="#334155" />
+  <path d="M62 71 Q64.5 73.5 67 71" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" />
+
+  <!-- Smiling Cloud Trampoline -->
+  <g>
+    <circle cx="38" cy="96" r="14" fill="url(#cloudGrad)" stroke="#7dd3fc" stroke-width="3" />
+    <circle cx="64" cy="92" r="18" fill="url(#cloudGrad)" stroke="#7dd3fc" stroke-width="3" />
+    <circle cx="90" cy="96" r="14" fill="url(#cloudGrad)" stroke="#7dd3fc" stroke-width="3" />
+    <rect x="34" y="88" width="60" height="22" rx="11" fill="url(#cloudGrad)" />
+    <path d="M26 102 Q64 113 102 102" fill="none" stroke="#7dd3fc" stroke-width="3" stroke-linecap="round" />
+    <!-- Cute face -->
+    <circle cx="54" cy="96" r="2.2" fill="#334155" />
+    <circle cx="74" cy="96" r="2.2" fill="#334155" />
+    <ellipse cx="48" cy="100" rx="3.2" ry="1.8" fill="#fda4af" />
+    <ellipse cx="80" cy="100" rx="3.2" ry="1.8" fill="#fda4af" />
+    <path d="M59 100 Q64 105 69 100" fill="none" stroke="#334155" stroke-width="2.2" stroke-linecap="round" />
+  </g>
+</svg>
